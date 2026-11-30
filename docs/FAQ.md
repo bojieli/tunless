@@ -66,7 +66,11 @@ such flow with `isBound` and supplies the chosen interface, and Tunless declines
 that flow so the kernel continues it directly on the application's interface.
 No process name, server address, Clash preset, or Tunless API is involved. The
 choice is per socket, so a process can keep transport sockets on `en0` while its
-ordinary unbound sockets remain eligible for capture.
+ordinary unbound sockets remain eligible for capture. Port-53 flows are the one
+exception while the DNS override is on: the macOS system resolver binds every
+query to its resolver's interface, so the bit carries no intent there, and a
+transport's own plain-DNS sockets need a process exclusion (as `--preset
+clash-verge` already provides for Mihomo).
 
 Source address is not the contract. An unbound browser connection that the
 routing table sends through en0 has the same source address as one deliberately
