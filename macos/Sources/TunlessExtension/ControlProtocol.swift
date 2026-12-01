@@ -195,8 +195,32 @@ public struct ProviderConfiguration: Codable, Equatable, Sendable {
 	/// process eligible for capture. Old saved configurations omit the new key,
 	/// so nil must retain the composable default rather than silently selecting
 	/// strict capture.
-	func bypassesInterfaceBoundFlow(isBound: Bool) -> Bool {
-		isBound && captureBoundFlows != true
+	///
+	/// A port-53 flow under the DNS override is the exception, because for DNS
+	/// the bit does not mean what the contract assumes. The system resolver
+	/// scopes every unicast query to the interface its resolver configuration
+	/// belongs to — `scutil --dns` lists an `if_index` even for the default
+	/// resolver — so every lookup made through `getaddrinfo`, `dscacheutil`,
+	/// or any connect-by-name API arrives bound to `en0`, attributed to the
+	/// application that asked rather than to `mDNSResponder`. Honoring that
+	/// scope leaves the override structurally unable to see the queries it was
+	/// configured for, and they leave the host in plaintext on the network's
+	/// own resolver (issue #88). The interface was chosen by resolver
+	/// configuration, not by the application, so it is not routing intent.
+	///
+	/// What keeps the upstream's own resolver traffic out of its datapath is the
+	/// same as for every other port-53 flow: process rules, the reserved set,
+	/// and the resolver loop guard — never the bound bit. See
+	/// `destinationRulesApply(port:)`.
+	func bypassesInterfaceBoundFlow(isBound: Bool, port: UInt16) -> Bool {
+		guard isBound, captureBoundFlows != true else { return false }
+		return !overridesResolver(port: port)
+	}
+
+	/// Whether the DNS override owns a flow to this port: the override is
+	/// configured and the flow is addressed to the DNS port.
+	func overridesResolver(port: UInt16) -> Bool {
+		port == 53 && dnsHost != nil && dnsPort != nil
 	}
 
 	/// Whether the operator's destination selection governs a flow to this port.
@@ -217,8 +241,7 @@ public struct ProviderConfiguration: Codable, Equatable, Sendable {
 	/// upstream is kept out of its own datapath, and a port-53 flow from the
 	/// upstream is precisely the flow that must not be handed back to it.
 	func destinationRulesApply(port: UInt16) -> Bool {
-		guard port == 53, dnsHost != nil, dnsPort != nil else { return true }
-		return false
+		!overridesResolver(port: port)
 	}
 
 	/// Everything a process-selection pattern may legitimately match.

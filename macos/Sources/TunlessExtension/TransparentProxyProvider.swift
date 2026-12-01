@@ -537,7 +537,12 @@ public final class TransparentProxyProvider: NETransparentProxyProvider, NEAppPr
 		// scoped this socket to `interface`. Declining a transparent-proxy flow
 		// preserves that native route and avoids capturing the outer transport of
 		// a local proxy chain without teaching either proxy about the other.
-		if selected.bypassesInterfaceBoundFlow(isBound: flow.isBound) {
+		// Port 53 under the DNS override is exempt: the system resolver binds
+		// every query to its resolver's interface, which is configuration, not
+		// the application's intent (issue #88).
+		if selected.bypassesInterfaceBoundFlow(
+			isBound: flow.isBound, port: originalDestination.port)
+		{
 			recordBoundInterfaceBypass(flow: flow, destination: originalDestination)
 			return false
 		}
@@ -601,7 +606,7 @@ public final class TransparentProxyProvider: NETransparentProxyProvider, NEAppPr
             executablePath: executablePath,
             isDatagram: true)
         else { return false }
-		if selected.bypassesInterfaceBoundFlow(isBound: flow.isBound) {
+		if selected.bypassesInterfaceBoundFlow(isBound: flow.isBound, port: destination.port) {
 			recordBoundInterfaceBypass(flow: flow, destination: destination)
 			return false
 		}
