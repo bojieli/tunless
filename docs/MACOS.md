@@ -278,8 +278,15 @@ and every name on the host resolves to it.
 So while `--dns-upstream` is set, a port-53 flow is captured whatever the
 destination rules say, and link-local is not reserved against it either — a
 router advertising itself as the resolver over IPv6 does so at a link-local
-address. Process rules and the bound-interface contract still apply, as does
-the rest of the reserved set.
+address. Process rules still apply, as does the rest of the reserved set. The
+bound-interface contract does not: `mDNSResponder` scopes every unicast query to
+the interface of the resolver configuration it came from (`scutil --dns` shows an
+`if_index` even on the default resolver), so every system-resolver lookup arrives
+with `isBound` set. That scope is resolver configuration, not an application's
+routing intent, and honoring it would leave the override blind to `getaddrinfo`,
+`dscacheutil` and every connect-by-name API. An upstream's own port-53 traffic is
+kept out of its datapath by process rules and the reserved set, not by the bound
+bit.
 Loopback stays reserved, so a stub resolver at `127.0.0.1:53` is left alone; the
 upstream is reserved by host rather than by host and port, and it is usually on
 loopback too.
