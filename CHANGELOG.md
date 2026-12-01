@@ -3,6 +3,18 @@
 This project follows semantic versioning after its first public release. Dates
 use ISO 8601.
 
+## Unreleased
+
+### Fixed
+
+- **macOS: system-resolver queries reach the DNS override again.**
+  `mDNSResponder` scopes every unicast query to its resolver's interface, so
+  lookups through `getaddrinfo`, `dscacheutil` and connect-by-name APIs arrived
+  with `isBound` set and were declined as `bypass:bound-interface`, leaving en0
+  in plaintext to the network's resolver (#88). While `--dns-upstream` is set,
+  port-53 flows are no longer subject to the bound-interface contract; process
+  rules and the reserved set still keep the upstream out of its own datapath.
+
 ## 0.5.0 — 2026-11-22
 
 A maintainer can now attach an existing notarized macOS archive and checksum to

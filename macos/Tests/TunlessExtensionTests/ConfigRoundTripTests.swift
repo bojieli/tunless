@@ -33,8 +33,11 @@ final class ConfigRoundTripTests: XCTestCase {
 			from: Data(#"{"upstreamHost":"127.0.0.1","upstreamPort":7897}"#.utf8))
 
 		XCTAssertNil(decoded.captureBoundFlows, "old saved configurations omit the new key")
-		XCTAssertTrue(decoded.bypassesInterfaceBoundFlow(isBound: true))
-		XCTAssertFalse(decoded.bypassesInterfaceBoundFlow(isBound: false))
+		XCTAssertTrue(decoded.bypassesInterfaceBoundFlow(isBound: true, port: 443))
+		XCTAssertFalse(decoded.bypassesInterfaceBoundFlow(isBound: false, port: 443))
+		XCTAssertTrue(
+			decoded.bypassesInterfaceBoundFlow(isBound: true, port: 53),
+			"without a DNS override a bound resolver flow keeps the ordinary contract")
 	}
 
 	func testStrictModeCapturesInterfaceBoundFlows() {
@@ -43,6 +46,50 @@ final class ConfigRoundTripTests: XCTestCase {
 			upstreamPort: 7897,
 			captureBoundFlows: true)
 
-		XCTAssertFalse(configuration.bypassesInterfaceBoundFlow(isBound: true))
+		XCTAssertFalse(configuration.bypassesInterfaceBoundFlow(isBound: true, port: 443))
+		XCTAssertFalse(configuration.bypassesInterfaceBoundFlow(isBound: true, port: 53))
+	}
+
+	/// Issue #88. mDNSResponder scopes every unicast query to the interface of
+	/// the resolver configuration it came from, so a `getaddrinfo` lookup
+	/// arrives as a port-53 flow with `isBound` set. Honoring that bit left the
+	/// override unable to see system-resolver queries at all.
+	func testTheDNSOverrideClaimsInterfaceBoundResolverFlows() throws {
+		let configuration = try ProviderConfiguration(
+			upstreamHost: "127.0.0.1",
+			upstreamPort: 1080,
+			dnsHost: "127.0.0.1",
+			dnsPort: 53).validated()
+
+		XCTAssertNil(configuration.captureBoundFlows)
+		XCTAssertFalse(
+			configuration.bypassesInterfaceBoundFlow(isBound: true, port: 53),
+			"a system-resolver query bound to en0 must reach the DNS override")
+		XCTAssertTrue(
+			configuration.captures(
+				host: "223.5.5.5", port: 53,
+				signingIdentifier: "com.apple.dscacheutil", isDatagram: true),
+			"the flow from the issue is otherwise eligible")
+		XCTAssertTrue(
+			configuration.bypassesInterfaceBoundFlow(isBound: true, port: 443),
+			"a bound transport socket on any other port still goes direct")
+		XCTAssertFalse(configuration.bypassesInterfaceBoundFlow(isBound: false, port: 53))
+	}
+
+	/// The exemption is not a way around process selection: an excluded
+	/// upstream's own bound resolver traffic is still declined before the bound
+	/// bit is consulted, which is what keeps it out of its own datapath.
+	func testAnExcludedUpstreamsBoundResolverFlowIsStillDeclined() throws {
+		let configuration = try ProviderConfiguration(
+			upstreamHost: "127.0.0.1",
+			upstreamPort: 7897,
+			dnsHost: "127.0.0.1",
+			dnsPort: 53,
+			excludeProcesses: ["verge-mihomo"]).validated()
+
+		XCTAssertFalse(configuration.captures(
+			host: "223.5.5.5", port: 53, signingIdentifier: "a.out",
+			executablePath: "/Applications/Clash Verge.app/Contents/MacOS/verge-mihomo",
+			isDatagram: true))
 	}
 }
